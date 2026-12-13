@@ -1,5 +1,6 @@
 package dev.stz.player.ui
 
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -61,6 +62,8 @@ fun FastScroller(
     val position by remember(state, header, last) {
         derivedStateOf { drag ?: ((state.firstVisibleItemIndex - header).toFloat() / last).coerceIn(0f, 1f) }
     }
+    // Read fresh inside the gesture, which is not restarted when the list changes.
+    val labelNow by rememberUpdatedState(label)
     fun thumbTop(thumb: Int) = (position * (height - thumb)).roundToInt()
 
     Box(modifier.fillMaxSize().onSizeChanged { height = it.height }) {
@@ -74,7 +77,12 @@ fun FastScroller(
                     fun move(y: Float) {
                         val to = (y / size.height).coerceIn(0f, 1f)
                         drag = to
-                        scope.launch { state.scrollToItem(header + (to * last).roundToInt()) }
+                        // Lands on the first entry of the letter (or month, or length) shown in
+                        // the bubble, not somewhere in the middle of it.
+                        var target = (to * last).roundToInt().coerceIn(0, (count - 1).coerceAtLeast(0))
+                        val group = labelNow(target)
+                        while (target > 0 && labelNow(target - 1) == group) target--
+                        scope.launch { state.scrollToItem(header + target) }
                     }
                     detectVerticalDragGestures(
                         onDragStart = { move(it.y) },

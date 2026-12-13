@@ -31,6 +31,9 @@ enum class ArtShape(val label: String) {
 
 enum class SeekStyle(val label: String) { WAVE("Волна"), LINE("Прямая") }
 
+/** What stays beside the lyrics when the phone lies on its side. */
+enum class LyricsSide(val label: String) { COVER("Обложка"), CONTROLS("Панель управления") }
+
 enum class Transition(val label: String) { GAPLESS("Без пауз"), PAUSE("Пауза 2 с") }
 
 /** The DAC volume ceiling that a new install starts with, in percent of Android's scale. */
@@ -54,6 +57,8 @@ data class Prefs(
     val grid: Boolean = true,
     val sort: SortOrder = SortOrder.LATEST,
     val onlineLyrics: Boolean = true,
+    /** Look up covers for songs whose files have none. */
+    val onlineArtwork: Boolean = true,
     val customHue: Int = 200,
     val amoled: Boolean = false,
     val backdrop: Int = 50,
@@ -61,6 +66,7 @@ data class Prefs(
     val artShape: ArtShape = ArtShape.ROUNDED,
     val listShape: ArtShape = ArtShape.ROUNDED,
     val seekStyle: SeekStyle = SeekStyle.WAVE,
+    val lyricsSide: LyricsSide = LyricsSide.COVER,
     val showVolume: Boolean = true,
     val showFormat: Boolean = true,
     val buttonSize: Size = Size.NORMAL,
@@ -115,6 +121,7 @@ class Settings(context: Context) {
             grid = store.getBoolean("grid", d.grid),
             sort = stored("sort", d.sort),
             onlineLyrics = store.getBoolean("onlineLyrics", d.onlineLyrics),
+            onlineArtwork = store.getBoolean("onlineArtwork", d.onlineArtwork),
             customHue = customHue,
             amoled = store.getBoolean("amoled", d.amoled),
             backdrop = store.getInt("backdrop", d.backdrop),
@@ -122,6 +129,7 @@ class Settings(context: Context) {
             artShape = stored("artShape", d.artShape),
             listShape = stored("listShape", d.listShape),
             seekStyle = stored("seekStyle", d.seekStyle),
+            lyricsSide = stored("lyricsSide", d.lyricsSide),
             showVolume = store.getBoolean("showVolume", d.showVolume),
             showFormat = store.getBoolean("showFormat", d.showFormat),
             buttonSize = stored("buttonSize", d.buttonSize),
@@ -153,6 +161,7 @@ class Settings(context: Context) {
             .putBoolean("grid", new.grid)
             .putInt("sort", new.sort.ordinal)
             .putBoolean("onlineLyrics", new.onlineLyrics)
+            .putBoolean("onlineArtwork", new.onlineArtwork)
             .putInt("customHue", new.customHue)
             .putBoolean("amoled", new.amoled)
             .putInt("backdrop", new.backdrop)
@@ -160,6 +169,7 @@ class Settings(context: Context) {
             .putInt("artShape", new.artShape.ordinal)
             .putInt("listShape", new.listShape.ordinal)
             .putInt("seekStyle", new.seekStyle.ordinal)
+            .putInt("lyricsSide", new.lyricsSide.ordinal)
             .putBoolean("showVolume", new.showVolume)
             .putBoolean("showFormat", new.showFormat)
             .putInt("buttonSize", new.buttonSize.ordinal)

@@ -169,7 +169,7 @@ class Updater(private val context: Context) {
     }
 
     companion object {
-        private const val LATEST = "https://api.github.com/repos/stz-dev/android-player/releases/latest"
+        private const val LATEST = "https://api.github.com/repos/stz-dev/Lucen/releases/latest"
 
         /** Put into a release's notes to make that update required. Hidden on GitHub's page. */
         const val REQUIRED_MARK = "<!-- lucen:required -->"

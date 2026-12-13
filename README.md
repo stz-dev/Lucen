@@ -40,7 +40,7 @@
 
 ## Установка
 
-Скачай `lucen.apk` из [Releases](https://github.com/stz-dev/android-player/releases/latest)
+Скачай `lucen.apk` из [Releases](https://github.com/stz-dev/Lucen/releases/latest)
 и открой на телефоне. Обновления ставятся поверх.
 
 ## Сборка
@@ -95,7 +95,7 @@ lrclib.net (title, artist, album, length), which can be turned off in the settin
 
 ### Install
 
-Download `lucen.apk` from [Releases](https://github.com/stz-dev/android-player/releases/latest)
+Download `lucen.apk` from [Releases](https://github.com/stz-dev/Lucen/releases/latest)
 and open it on the phone. Updates install over the old version.
 
 ### Licences

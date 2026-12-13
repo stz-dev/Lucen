@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "android-player"
+rootProject.name = "Lucen"
 include(":app", ":usbaudio")

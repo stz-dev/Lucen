@@ -1,5 +1,7 @@
 package dev.stz.player.ui
 
+import androidx.compose.foundation.layout.widthIn
+import dev.stz.player.LyricsSide
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -291,16 +293,43 @@ fun NowPlayingScreen(
                 }
 
                 if (wide) {
+                    // Lying sideways with the lyrics open there is no top bar: the words, and
+                    // beside them the cover or the controls, as chosen in settings.
+                    val lyricsOpen = panel == Panel.LYRICS
+                    val withCover = lyricsOpen && prefs.lyricsSide == LyricsSide.COVER
                     Column(Modifier.fillMaxSize()) {
-                        topBar()
-                        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                            panelArea(Modifier.weight(1f).fillMaxHeight())
-                            AnimatedVisibility(!full, Modifier.weight(1f).fillMaxHeight(), enter = fadeIn(), exit = fadeOut()) {
-                                Column(
-                                    Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.Center,
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) { info() }
+                        AnimatedVisibility(!lyricsOpen, enter = grow, exit = shrink) { topBar() }
+                        Row(
+                            Modifier.weight(1f).fillMaxWidth().padding(vertical = if (lyricsOpen) 12.dp else 0.dp),
+                            horizontalArrangement = Arrangement.spacedBy(28.dp),
+                        ) {
+                            if (withCover) {
+                                AnimatedVisibility(!full, Modifier.weight(0.8f).fillMaxHeight(), enter = fadeIn(), exit = fadeOut()) {
+                                    LyricsCoverSide(model, state, track) { panel = Panel.NONE }
+                                }
+                            }
+                            Box(Modifier.weight(if (withCover) 1.4f else 1f).fillMaxHeight()) {
+                                panelArea(Modifier.fillMaxSize())
+                                if (lyricsOpen) {
+                                    IconButton(
+                                        { lyricsFull = !lyricsFull },
+                                        Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = 0.7f },
+                                    ) {
+                                        Icon(
+                                            if (full) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                            if (full) "Обычный вид" else "Текст на весь экран",
+                                        )
+                                    }
+                                }
+                            }
+                            if (!withCover) {
+                                AnimatedVisibility(!full, Modifier.weight(1f).fillMaxHeight(), enter = fadeIn(), exit = fadeOut()) {
+                                    Column(
+                                        Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.Center,
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                    ) { info() }
+                                }
                             }
                         }
                     }
@@ -315,7 +344,63 @@ fun NowPlayingScreen(
                 }
             }
             AnimatedVisibility(aod, enter = fadeIn(tween(400)), exit = fadeOut(tween(300))) {
-                AodScreen(model, state) { aod = false }
+                AodScreen(model, state, lyrics = panel == Panel.LYRICS) { aod = false }
+            }
+        }
+    }
+}
+
+/**
+ * Beside the lyrics when the phone lies on its side: the cover, the song, and under them a
+ * small play button and the seek line. A tap on the cover goes back to the player.
+ */
+@Composable
+private fun LyricsCoverSide(model: PlayerViewModel, state: PlayerUiState, track: Track?, onClose: () -> Unit) {
+    val progress by model.progress.collectAsState()
+    Column(
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Artwork(
+            track,
+            Modifier
+                .weight(1f, fill = false)
+                .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                .clickable(onClick = onClose),
+            24.dp,
+            ART_LARGE,
+        )
+        Text(
+            track?.title.orEmpty(),
+            Modifier.padding(top = 10.dp),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            track?.artist.orEmpty(),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(Modifier.widthIn(max = 360.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalIconButton(model::togglePlay, Modifier.size(40.dp)) {
+                Icon(
+                    if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    if (state.isPlaying) "Пауза" else "Играть",
+                    Modifier.size(22.dp),
+                )
+            }
+            Box(Modifier.weight(1f).padding(start = 8.dp)) {
+                WavySeekBar(
+                    smoothPosition(model, state.isPlaying),
+                    state.isPlaying,
+                    onChange = {},
+                    onDone = { model.seekTo((it * progress.durationMs.coerceAtLeast(1)).toLong()) },
+                )
             }
         }
     }

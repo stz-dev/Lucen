@@ -1,5 +1,8 @@
 package dev.stz.player.ui
 
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Job
+import dev.stz.player.library.OnlineArtwork
 import kotlin.math.roundToInt
 import dev.stz.player.library.CustomLyrics
 import dev.stz.player.library.Lyrics
@@ -128,6 +131,7 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
             restoreQueue()
             refreshQueue()
             refresh()
+            findMissingArtwork()
         }
     }
 
@@ -171,20 +175,84 @@ class PlayerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /** The listener's own words first, then the file's; online only when neither has time marks. */
-    suspend fun lyrics(track: Track): Pair<Lyrics?, String> {
+    suspend fun lyrics(track: Track, again: Boolean = false): Pair<Lyrics?, String> {
         parseLyrics(customLyrics(track))?.let { return it to "свой текст" }
         val own = parseLyrics(tags(track).lyrics)
         if (own?.synced == true) return own to ""
         if (!app.settings.prefs.onlineLyrics) {
             return own to if (own == null) "В этом файле нет текста песни" else ""
         }
-        return when (val result = withContext(Dispatchers.IO) { onlineLyrics.find(track) }) {
+        return when (val result = withContext(Dispatchers.IO) { onlineLyrics.find(track, again) }) {
             is OnlineLyrics.Result.Found -> {
                 val found = parseLyrics(result.text)
-                if (own != null && found?.synced != true) own to "" else found to "lrclib.net"
+                if (own != null && found?.synced != true) own to "" else found to result.source
             }
             OnlineLyrics.Result.Missing -> own to if (own == null) "Текст этой песни не нашёлся" else ""
-            OnlineLyrics.Result.Offline -> own to if (own == null) "Нет связи с lrclib.net" else ""
+            OnlineLyrics.Result.Offline -> own to if (own == null) "Нет связи с сервисами текстов" else ""
+        }
+    }
+
+    /** Looks the song up again on every service, past a remembered "not found". */
+    fun searchLyricsAgain(track: Track) {
+        viewModelScope.launch {
+            lyrics(track, again = true)
+            _lyricsVersion.value++
+        }
+    }
+
+    data class LyricsDownload(val done: Int, val total: Int, val found: Int, val running: Boolean)
+
+    private val _lyricsDownload = MutableStateFlow<LyricsDownload?>(null)
+    /** Progress of fetching the words of every song at once, from settings. */
+    val lyricsDownload: StateFlow<LyricsDownload?> = _lyricsDownload.asStateFlow()
+    private var lyricsJob: Job? = null
+
+    /** Fetches and keeps the words of every song that has no own words, one after another. */
+    fun downloadAllLyrics() {
+        if (lyricsJob?.isActive == true) {
+            lyricsJob?.cancel()
+            _lyricsDownload.value = _lyricsDownload.value?.copy(running = false)
+            return
+        }
+        lyricsJob = viewModelScope.launch {
+            val tracks = _allTracks.value
+            var found = 0
+            tracks.forEachIndexed { index, track ->
+                val result = withContext(Dispatchers.IO) {
+                    if (customLyrics.read(track.id) != null) OnlineLyrics.Result.Found("", "") else onlineLyrics.find(track)
+                }
+                if (result is OnlineLyrics.Result.Found) found++
+                _lyricsDownload.value = LyricsDownload(index + 1, tracks.size, found, running = true)
+            }
+            _lyricsDownload.value = LyricsDownload(tracks.size, tracks.size, found, running = false)
+            _lyricsVersion.value++
+        }
+    }
+
+    private var artworkJob: Job? = null
+
+    /**
+     * Looks up covers for songs whose files have none, one album at a time and slowly, so the
+     * services are not flooded. What is found shows up in place at once.
+     */
+    fun findMissingArtwork() {
+        artworkJob?.cancel()
+        if (!app.settings.prefs.onlineArtwork) return
+        artworkJob = viewModelScope.launch {
+            val context = getApplication<Application>()
+            val store = app.onlineArtwork
+            val groups = _allTracks.value.groupBy { "${it.artist}\n${it.album}".lowercase() }
+            for ((_, songs) in groups) {
+                val first = songs.first()
+                if (withContext(Dispatchers.IO) { store.tried(first) }) continue
+                if (songs.any { embeddedArtwork(context, it) != null }) continue
+                when (withContext(Dispatchers.IO) { store.find(first) }) {
+                    OnlineArtwork.Result.Found -> refreshArtwork(songs.map { it.id })
+                    OnlineArtwork.Result.Offline -> return@launch
+                    OnlineArtwork.Result.Missing -> Unit
+                }
+                delay(800)
+            }
         }
     }
 

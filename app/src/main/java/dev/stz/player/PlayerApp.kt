@@ -1,5 +1,6 @@
 package dev.stz.player
 
+import dev.stz.player.library.OnlineArtwork
 import android.app.Application
 import android.media.AudioManager
 import dev.stz.player.playback.DacVolume
@@ -14,12 +15,15 @@ class PlayerApp : Application() {
         private set
     lateinit var updater: Updater
         private set
+    lateinit var onlineArtwork: OnlineArtwork
+        private set
 
     override fun onCreate() {
         super.onCreate()
         settings = Settings(this)
         userData = UserData(this)
         updater = Updater(this)
+        onlineArtwork = OnlineArtwork(this)
         val audio = getSystemService(AudioManager::class.java)
         usb = UsbDacManager(
             this,

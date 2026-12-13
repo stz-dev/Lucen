@@ -146,8 +146,12 @@ fun LyricsPanel(model: PlayerViewModel, track: Track?) {
                         )
                         if (current != null && track != null) {
                             FilledTonalButton(
-                                { overlay.show { CustomLyricsForm(model, track) } },
+                                { model.searchLyricsAgain(track) },
                                 Modifier.padding(top = 16.dp),
+                            ) { Text("Искать ещё раз") }
+                            FilledTonalButton(
+                                { overlay.show { CustomLyricsForm(model, track) } },
+                                Modifier.padding(top = 8.dp),
                             ) { Text("Добавить свой текст") }
                         }
                     }

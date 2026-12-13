@@ -11,34 +11,52 @@ import java.net.URLEncoder
 import kotlin.math.abs
 
 /**
- * Looks a song up on lrclib.net and keeps the answer on the phone.
+ * Looks a song up on lrclib.net, then on NetEase, and keeps the answer on the phone.
  * Only the title, artist, album and length of the song are sent.
  */
 class OnlineLyrics(context: Context) {
     private val folder = File(context.filesDir, "lyrics")
 
     sealed interface Result {
-        data class Found(val text: String) : Result
+        data class Found(val text: String, val source: String) : Result
         data object Missing : Result
         data object Offline : Result
     }
 
     /** Blocking: call off the main thread. */
-    fun find(track: Track): Result {
+    fun find(track: Track, again: Boolean = false): Result {
         if (track.artist == "Неизвестный исполнитель" || track.artist == "<unknown>") return Result.Missing
         val key = "${track.artist}\n${track.title}\n${track.durationMs / 1000}".hashCode()
         val saved = File(folder, "$key.lrc")
-        if (saved.exists()) {
+        val missed = File(folder, "$key.miss")
+        if (saved.exists() && saved.length() > 0) {
             val text = saved.readText()
-            // An empty file remembers "not found" for a week.
-            if (text.isNotEmpty()) return Result.Found(text)
-            if (System.currentTimeMillis() - saved.lastModified() < WEEK) return Result.Missing
+            val source = sourceTag.find(text)?.groupValues?.get(1) ?: "lrclib.net"
+            return Result.Found(text, source)
         }
+        // A "not found" is remembered for a week, unless asked to look again.
+        if (!again && missed.exists() && System.currentTimeMillis() - missed.lastModified() < WEEK) return Result.Missing
         return try {
-            val text = request(track)
+            var source = "lrclib.net"
+            var text = request(track)
+            // Plain words from lrclib are kept only when NetEase has no timed ones.
+            if (text == null || !synced(text)) {
+                runCatching { netease(track) }.getOrNull()?.let {
+                    text = it
+                    source = "NetEase"
+                }
+            }
             folder.mkdirs()
-            saved.writeText(text.orEmpty())
-            if (text == null) Result.Missing else Result.Found(text)
+            val found = text
+            if (found == null) {
+                missed.writeText("")
+                Result.Missing
+            } else {
+                missed.delete()
+                // The source rides along as an LRC tag, which the lyrics reader skips.
+                saved.writeText("[re:$source]\n$found")
+                Result.Found(found, source)
+            }
         } catch (e: IOException) {
             Result.Offline
         } catch (e: org.json.JSONException) {
@@ -60,6 +78,45 @@ class OnlineLyrics(context: Context) {
         return close.firstNotNullOfOrNull { it.text("syncedLyrics") }
             ?: exact?.text("plainLyrics")
             ?: close.firstNotNullOfOrNull { it.text("plainLyrics") }
+    }
+
+    private fun synced(text: String) = Regex("""\[\d{1,3}:\d{2}""").findAll(text).take(2).count() > 1
+
+    /** NetEase Cloud Music: strong on Asian and much Russian music; timed words only. */
+    private fun netease(track: Track): String? {
+        val seconds = track.durationMs / 1000
+        val search = fetch(
+            "https://music.163.com/api/search/get/web?s=${encode("${track.title} ${track.artist}")}&type=1&offset=0&limit=10"
+        ) ?: return null
+        val songs = JSONObject(search).optJSONObject("result")?.optJSONArray("songs") ?: return null
+        val title = track.title.lowercase()
+        val candidates = (0 until songs.length()).map { songs.getJSONObject(it) }.filter {
+            abs(it.optLong("duration") / 1000 - seconds) <= 3 &&
+                it.optString("name").lowercase().let { name -> name.contains(title) || title.contains(name) }
+        }
+        for (song in candidates.take(3)) {
+            val body = fetch("https://music.163.com/api/song/lyric?id=${song.optLong("id")}&lv=1&kv=1&tv=-1") ?: continue
+            val lrc = JSONObject(body).optJSONObject("lrc")?.optString("lyric").orEmpty()
+            if (synced(lrc)) return lrc
+        }
+        return null
+    }
+
+    private fun fetch(url: String): String? {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.connectTimeout = 8000
+            connection.readTimeout = 8000
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 Lucen")
+            connection.setRequestProperty("Referer", "https://music.163.com/")
+            return when (connection.responseCode) {
+                200 -> connection.inputStream.bufferedReader().use { it.readText() }
+                404 -> null
+                else -> throw IOException("HTTP ${connection.responseCode}")
+            }
+        } finally {
+            connection.disconnect()
+        }
     }
 
     private fun JSONObject.text(name: String): String? =
@@ -86,5 +143,6 @@ class OnlineLyrics(context: Context) {
 
     private companion object {
         const val WEEK = 7L * 24 * 60 * 60 * 1000
+        val sourceTag = Regex("""^\[re:([^\]]+)]""")
     }
 }

@@ -1,5 +1,14 @@
 package dev.stz.player.ui
 
+import dev.stz.player.library.activeLine
+import dev.stz.player.library.Lyrics
+import dev.stz.player.library.Track
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Schedule
+import android.view.HapticFeedbackConstants
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.gestures.detectTapGestures
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -71,17 +80,22 @@ private val dateFormat = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forL
 /** Seconds of no touch before the screen dims. */
 private const val DIM_AFTER_MS = 10_000L
 
+/** Screen brightness while dimmed: low, yet the clock and the words stay readable. */
+private const val DIM_BRIGHTNESS = 0.12f
+
 /**
  * The clock screen: the screen stays on, the system bars hide, and only the time, the cover and
  * the song are left. After ten seconds it dims to black like an always-on display, lowers the
  * brightness and drifts slowly so that nothing burns in. A touch wakes it; back leaves it.
  */
 @Composable
-fun AodScreen(model: PlayerViewModel, state: PlayerUiState, onExit: () -> Unit) {
+fun AodScreen(model: PlayerViewModel, state: PlayerUiState, lyrics: Boolean = false, onExit: () -> Unit) {
     val activity = LocalActivity.current
     val view = LocalView.current
     var dim by remember { mutableStateOf(false) }
     var touches by remember { mutableIntStateOf(0) }
+    // Opened from the lyrics, it shows the words; the button at the top switches.
+    var words by rememberSaveable { mutableStateOf(lyrics) }
     LaunchedEffect(touches) {
         dim = false
         delay(DIM_AFTER_MS)
@@ -107,7 +121,7 @@ fun AodScreen(model: PlayerViewModel, state: PlayerUiState, onExit: () -> Unit) 
     LaunchedEffect(dim) {
         val window = activity?.window ?: return@LaunchedEffect
         window.attributes = window.attributes.apply {
-            screenBrightness = if (dim) 0.02f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+            screenBrightness = if (dim) DIM_BRIGHTNESS else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         }
     }
     BackHandler(onBack = onExit)
@@ -140,7 +154,9 @@ fun AodScreen(model: PlayerViewModel, state: PlayerUiState, onExit: () -> Unit) 
     val progress = model.progress.collectAsState()
     val track = state.current
     val colors = MaterialTheme.colorScheme
-    val text = lerp(colors.onSurface, Color(0xFFB0B0B0), dark)
+    // Dimmed, the words stay a light grey: readable at low brightness, not glaring.
+    val text = lerp(colors.onSurface, Color(0xFFE2E2E2), dark)
+    val hold by rememberUpdatedState(dim)
 
     Box(
         Modifier
@@ -148,44 +164,69 @@ fun AodScreen(model: PlayerViewModel, state: PlayerUiState, onExit: () -> Unit) 
             .background(lerp(colors.background, Color.Black, dark))
             // Drags stay here, so they do not pull the player down behind.
             .pointerInput(Unit) { detectDragGestures { change, _ -> change.consume() } }
-            .clickable(remember { MutableInteractionSource() }, null) { touches++ },
+            // Dimmed, a tap does nothing, so a pocket or a passing hand does not wake it;
+            // holding the screen does. Awake, any touch keeps it awake.
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { if (!hold) touches++ },
+                    onLongPress = {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        touches++
+                    },
+                )
+            },
     ) {
         Column(
             Modifier
                 .fillMaxSize()
                 .systemBarsPadding()
                 .offset(x.dp, y.dp)
-                .graphicsLayer { alpha = 1f - 0.3f * dark },
+                .graphicsLayer { alpha = 1f - 0.12f * dark },
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(now.format(clockFormat), color = text, fontSize = 96.sp, fontWeight = FontWeight.Light)
-            Text(now.format(dateFormat), color = text, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(40.dp))
-            Artwork(track, Modifier.size(168.dp), 28.dp, ART_LARGE)
-            Spacer(Modifier.height(20.dp))
-            Text(
-                track?.title.orEmpty(),
-                Modifier.padding(horizontal = 32.dp),
-                color = text,
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                track?.artist.orEmpty(),
-                color = text.copy(alpha = 0.75f),
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-            )
+            if (words) {
+                Text(now.format(clockFormat), color = text, fontSize = 40.sp, fontWeight = FontWeight.Light)
+                Spacer(Modifier.height(24.dp))
+                AodLyrics(model, track, progress.value.positionMs, text, Modifier.weight(1f, fill = false))
+                Spacer(Modifier.height(24.dp))
+                Text(
+                    listOfNotNull(track?.title, track?.artist).joinToString(" · "),
+                    Modifier.padding(horizontal = 32.dp),
+                    color = text.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                Text(now.format(clockFormat), color = text, fontSize = 96.sp, fontWeight = FontWeight.Light)
+                Text(now.format(dateFormat), color = text, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(40.dp))
+                Artwork(track, Modifier.size(168.dp).graphicsLayer { alpha = 1f - 0.25f * dark }, 28.dp, ART_LARGE)
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    track?.title.orEmpty(),
+                    Modifier.padding(horizontal = 32.dp),
+                    color = text,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    track?.artist.orEmpty(),
+                    color = text.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                )
+            }
             Spacer(Modifier.height(16.dp))
             LinearProgressIndicator(
                 progress = { progress.value.positionMs.toFloat() / progress.value.durationMs.coerceAtLeast(1) },
                 modifier = Modifier.width(220.dp),
-                color = lerp(colors.primary, Color(0xFF8A8A8A), dark),
-                trackColor = text.copy(alpha = 0.2f),
+                color = lerp(colors.primary, Color(0xFFB8B8B8), dark),
+                trackColor = text.copy(alpha = 0.25f),
             )
             AnimatedVisibility(!dim, enter = fadeIn(), exit = fadeOut()) {
                 Row(
@@ -205,8 +246,57 @@ fun AodScreen(model: PlayerViewModel, state: PlayerUiState, onExit: () -> Unit) 
                 }
             }
         }
+        AnimatedVisibility(!dim, Modifier.align(Alignment.TopStart).systemBarsPadding().padding(12.dp), enter = fadeIn(), exit = fadeOut()) {
+            IconButton({ words = !words; touches++ }) {
+                Icon(
+                    if (words) Icons.Rounded.Schedule else Icons.Rounded.Lyrics,
+                    if (words) "Показать часы" else "Показать текст песни",
+                )
+            }
+        }
         AnimatedVisibility(!dim, Modifier.align(Alignment.TopEnd).systemBarsPadding().padding(12.dp), enter = fadeIn(), exit = fadeOut()) {
             IconButton(onExit) { Icon(Icons.Rounded.Close, "Выйти из экрана с часами") }
+        }
+    }
+}
+
+/** The line being sung, large, with the one before and the two after it fainter. */
+@Composable
+private fun AodLyrics(model: PlayerViewModel, track: Track?, positionMs: Long, color: Color, modifier: Modifier) {
+    val version by model.lyricsVersion.collectAsState()
+    val lyrics by produceState<Lyrics?>(null, track?.id, version) {
+        value = null
+        value = track?.let { model.lyrics(it).first }
+    }
+    val shown = lyrics
+    Column(modifier.padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        when {
+            shown == null -> Text("Текста нет", color = color.copy(alpha = 0.6f), style = MaterialTheme.typography.titleLarge)
+            !shown.synced -> Text(
+                shown.plain.orEmpty(),
+                color = color,
+                style = MaterialTheme.typography.titleLarge,
+                textAlign = TextAlign.Center,
+                maxLines = 8,
+                overflow = TextOverflow.Ellipsis,
+            )
+            else -> {
+                val at = activeLine(shown.lines, positionMs)
+                for (k in at - 1..at + 2) {
+                    val line = shown.lines.getOrNull(k)?.text ?: continue
+                    if (line.isBlank()) continue
+                    val current = k == at
+                    Text(
+                        line,
+                        Modifier.padding(vertical = 6.dp),
+                        color = color.copy(alpha = if (current) 1f else 0.45f),
+                        fontSize = if (current) 30.sp else 20.sp,
+                        lineHeight = if (current) 36.sp else 26.sp,
+                        fontWeight = if (current) FontWeight.Bold else FontWeight.Normal,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
         }
     }
 }

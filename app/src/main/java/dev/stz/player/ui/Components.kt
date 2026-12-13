@@ -1,5 +1,9 @@
 package dev.stz.player.ui
 
+import androidx.compose.runtime.mutableIntStateOf
+import android.content.res.Configuration
+import dev.stz.player.library.GeneratedCover
+import dev.stz.player.PlayerApp
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.CompositionLocalProvider
@@ -122,17 +126,41 @@ private val withoutArt: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
 fun forgetMissingArtwork() = withoutArt.clear()
 
-suspend fun loadArtwork(context: Context, track: Track, pixels: Int = ART_SMALL): Bitmap? {
-    val key = ArtKey(track.id, pixels)
-    artCache.get(key)?.let { return it }
+/** Grows when covers were found online, so that the ones on screen are read again. */
+val artworkRevision = mutableIntStateOf(0)
+
+/** Drops the remembered covers of [ids] and redraws them. */
+fun refreshArtwork(ids: Collection<Long>) {
+    val set = ids.toSet()
+    artCache.snapshot().keys.filter { it.trackId in set }.forEach { artCache.remove(it) }
+    artworkRevision.intValue++
+}
+
+/** The cover inside the file only; null when the file has none. */
+suspend fun embeddedArtwork(context: Context, track: Track, pixels: Int = ART_SMALL): Bitmap? {
     if (track.id in withoutArt) return null
     return withContext(Dispatchers.IO) {
-        // Files without a cover throw; they get the placeholder.
+        // Files without a cover throw.
         runCatching { context.contentResolver.loadThumbnail(track.uri, Size(pixels, pixels), null) }
             .onFailure { if (it is FileNotFoundException) withoutArt.add(track.id) }
             .getOrNull()
-            ?.also { artCache.put(key, it) }
     }
+}
+
+/** The file's cover, else one found online, else a drawn Material cover; never null for a song. */
+suspend fun loadArtwork(context: Context, track: Track, pixels: Int = ART_SMALL): Bitmap? {
+    val key = ArtKey(track.id, pixels)
+    artCache.get(key)?.let { return it }
+    val image = embeddedArtwork(context, track, pixels) ?: withContext(Dispatchers.IO) {
+        val app = context.applicationContext as PlayerApp
+        runCatching { app.onlineArtwork.saved(track, pixels) }.getOrNull()
+            ?: GeneratedCover.draw(
+                track,
+                pixels,
+                dark = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES,
+            )
+    }
+    return image?.also { artCache.put(key, it) }
 }
 
 @Composable
@@ -149,7 +177,7 @@ fun Artwork(
     spin: () -> Float = { 0f },
 ) {
     val context = LocalContext.current
-    val bitmap by produceState(track?.let { artCache.get(ArtKey(it.id, pixels)) }, track?.id, pixels) {
+    val bitmap by produceState(track?.let { artCache.get(ArtKey(it.id, pixels)) }, track?.id, pixels, artworkRevision.intValue) {
         value = track?.let { loadArtwork(context, it, pixels) }
     }
     val shape = outlineShape ?: RoundedCornerShape(corner)

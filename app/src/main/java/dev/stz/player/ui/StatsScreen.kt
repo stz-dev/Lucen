@@ -1,5 +1,9 @@
 package dev.stz.player.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.mutableFloatStateOf
 import kotlin.math.sin
 import kotlin.math.cos
 import kotlin.math.PI
@@ -358,34 +362,50 @@ private fun Ring(parts: List<Share>) {
     val simple = LocalPrefs.current.simple
     Row(Modifier.segment(0, 1).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(128.dp), contentAlignment = Alignment.Center) {
-            // The wave runs slowly round the ring; only drawing reads it, so nothing recomposes.
-            val phase = rememberInfiniteTransition(label = "ring").animateFloat(
-                0f,
-                (2 * PI).toFloat(),
-                infiniteRepeatable(tween(14_000, easing = LinearEasing)),
-                label = "wave",
-            )
+            // The same wave as the seek bar: as long, as high, and moving as fast.
+            var phase by remember { mutableFloatStateOf(0f) }
+            LaunchedEffect(simple) {
+                if (simple) return@LaunchedEffect
+                var last = withFrameNanos { it }
+                while (true) {
+                    withFrameNanos { now ->
+                        phase = (phase + (now - last) / 1e9f * (2 * PI).toFloat()) % (2 * PI).toFloat()
+                        last = now
+                    }
+                }
+            }
+            // The ring is shared out among the parts shown, so no part of it stays empty when
+            // smaller groups are left out; a tiny part still gets a visible piece.
+            val shown = parts.sumOf { it.value.toDouble() }.coerceAtLeast(1.0)
+            val sweeps = run {
+                val raw = parts.map { (it.value / shown * 360).toFloat() }
+                val least = if (parts.size > 1) 14f else 0f
+                val grown = raw.map { maxOf(it, least) }
+                val extra = grown.sum() - 360f
+                val big = grown.withIndex().filter { it.value > least }.sumOf { it.value.toDouble() }.toFloat()
+                grown.map { if (it > least && big > 0f) it - extra * it / big else it }
+            }
             Canvas(Modifier.matchParentSize()) {
-                val width = 12.dp.toPx()
-                val amplitude = 3.dp.toPx()
-                val radius = size.minDimension / 2 - width / 2 - amplitude
-                val lobes = 14
-                // Round ends reach past the share, so the gap leaves room for them.
-                val gap = if (parts.size > 1) Math.toDegrees((width / radius).toDouble()).toFloat() + 5f else 0f
-                val turn = if (simple) 0f else phase.value
+                val width = 7.dp.toPx()
+                val amplitude = if (simple) 0f else 4.dp.toPx()
+                val radius = size.minDimension / 2 - width / 2 - 4.dp.toPx()
+                // A whole number of waves, each about as long as on the seek bar.
+                val lobes = (2 * PI * radius / 36.dp.toPx()).roundToInt().coerceAtLeast(6)
+                // Round ends reach past the part, so the gap leaves room for them.
+                val gap = if (parts.size > 1) Math.toDegrees((width / radius).toDouble()).toFloat() + 6f else 0f
                 var start = -90f
-                parts.forEachIndexed { index, part ->
-                    val sweep = part.fraction * 360f
+                parts.indices.forEach { index ->
+                    val sweep = sweeps[index]
                     val from = start + gap / 2
                     val to = start + sweep - gap / 2
                     start += sweep
-                    if (to <= from && parts.size > 1) return@forEachIndexed
-                    val end = if (parts.size > 1) to else from + 359.9f
+                    if (to <= from && parts.size > 1) return@forEach
+                    val end = if (parts.size > 1) to else from + 360f
                     val steps = ((end - from) * 2).toInt().coerceAtLeast(4)
                     val path = Path()
                     for (k in 0..steps) {
                         val angle = Math.toRadians((from + (end - from) * k / steps).toDouble())
-                        val r = radius + amplitude * sin(lobes * angle + turn).toFloat()
+                        val r = radius + amplitude * sin(lobes * angle - phase).toFloat()
                         val x = center.x + r * cos(angle).toFloat()
                         val y = center.y + r * sin(angle).toFloat()
                         if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)

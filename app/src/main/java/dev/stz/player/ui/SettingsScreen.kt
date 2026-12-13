@@ -1,5 +1,6 @@
 package dev.stz.player.ui
 
+import androidx.compose.material.icons.rounded.Download
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.material.icons.rounded.Refresh
@@ -37,6 +38,7 @@ import dev.stz.player.Accent
 import dev.stz.player.ArtShape
 import dev.stz.player.SeekStyle
 import dev.stz.player.Size
+import dev.stz.player.LyricsSide
 import dev.stz.player.ThemeMode
 import dev.stz.player.Transition
 import kotlin.math.roundToInt
@@ -154,6 +156,16 @@ fun AppearanceScreen(model: PlayerViewModel, padding: PaddingValues, onBack: () 
                     settings.update { copy(listShape = it) }
                 }
             },
+            {
+                SwitchRow(
+                    "Искать обложки в интернете",
+                    "iTunes и Deezer, для песен без обложки; файлы не меняются",
+                    prefs.onlineArtwork,
+                ) {
+                    settings.update { copy(onlineArtwork = it) }
+                    if (it) model.findMissingArtwork()
+                }
+            },
         )
         item { GroupTitle("Фон и блоки") }
         group(
@@ -188,6 +200,11 @@ fun PlayerSettingsScreen(model: PlayerViewModel, padding: PaddingValues, onBack:
             {
                 Choice("Линия песни", SeekStyle.entries, prefs.seekStyle, { it.label }) {
                     settings.update { copy(seekStyle = it) }
+                }
+            },
+            {
+                Choice("Рядом с текстом, когда телефон лежит боком", LyricsSide.entries, prefs.lyricsSide, { it.label }) {
+                    settings.update { copy(lyricsSide = it) }
                 }
             },
         )
@@ -225,9 +242,23 @@ fun TextSettingsScreen(model: PlayerViewModel, padding: PaddingValues, onBack: (
             {
                 SwitchRow(
                     "Искать тексты в интернете",
-                    "На lrclib.net уходят название, исполнитель, альбом и длина песни",
+                    "lrclib.net и NetEase; уходят название, исполнитель, альбом и длина песни",
                     prefs.onlineLyrics,
                 ) { settings.update { copy(onlineLyrics = it) } }
+            },
+            {
+                val download by model.lyricsDownload.collectAsState()
+                val state = download
+                BlockRow(
+                    if (state?.running == true) "Остановить загрузку текстов" else "Скачать тексты для всех песен",
+                    when {
+                        state == null -> "Найдёт и сохранит тексты всех песен заранее"
+                        state.running -> "${state.done} из ${state.total} · найдено ${state.found}"
+                        else -> "Готово: найдено ${state.found} из ${state.total}"
+                    },
+                    Modifier.clickable { model.downloadAllLyrics() },
+                    leading = { LinkIcon(Icons.Rounded.Download) },
+                )
             },
         )
     }
