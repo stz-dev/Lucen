@@ -5,6 +5,15 @@
 Музыкальный плеер для Android: вся музыка с телефона, Material 3 с матовым стеклом и
 прямой вывод на USB ЦАП своим драйвером.
 
+<p align="center">
+  <img src="docs/screenshots/home.jpg" width="250" alt="home">
+  <img src="docs/screenshots/player.jpg" width="250" alt="player">
+  <img src="docs/screenshots/lyrics.jpg" width="250" alt="lyrics">
+  <img src="docs/screenshots/library.jpg" width="250" alt="library">
+  <img src="docs/screenshots/stats.jpg" width="250" alt="stats">
+  <img src="docs/screenshots/settings.jpg" width="250" alt="settings">
+</p>
+
 ## Возможности
 
 - Все песни телефона: альбомы, исполнители, папки, избранное, плейлисты, поиск, выбор нескольких песен.
