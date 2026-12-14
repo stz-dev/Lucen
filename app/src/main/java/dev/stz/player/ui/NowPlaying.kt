@@ -315,7 +315,7 @@ fun NowPlayingScreen(
                             Box(Modifier.weight(if (withCover) 1.4f else 1f).fillMaxHeight()) {
                                 panelArea(Modifier.fillMaxSize())
                                 if (lyricsOpen) {
-                                    AnimatedVisibility(full, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+                                    androidx.compose.animation.AnimatedVisibility(full, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
                                         FullLyricsExtras(model, state, track)
                                     }
                                     if (full && prefs.shows(Element.FULL_CLOCK)) {
