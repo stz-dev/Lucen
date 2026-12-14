@@ -1,5 +1,7 @@
 package dev.stz.player.ui
 
+import dev.stz.player.shows
+import dev.stz.player.Element
 import androidx.compose.foundation.layout.widthIn
 import dev.stz.player.LyricsSide
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -224,10 +226,12 @@ fun NowPlayingScreen(
                                 )
                             }
                         }
-                        if (!full) {
+                        if (!full && prefs.shows(Element.MENU)) {
                             IconButton({ track?.let { overlay.show { TrackMenu(model, it) } } }) {
                                 Icon(Icons.Rounded.MoreVert, "Действия")
                             }
+                        } else if (!full) {
+                            Spacer(Modifier.size(48.dp))
                         }
                     }
                 }
@@ -274,7 +278,7 @@ fun NowPlayingScreen(
                             )
                             Text(track?.artist.orEmpty(), style = MaterialTheme.typography.titleMedium, maxLines = 1)
                         }
-                        if (track != null) {
+                        if (track != null && prefs.shows(Element.FAVORITE)) {
                             val favorite = track.id in user.favorites
                             IconButton({ model.app.userData.toggleFavorite(track.id) }) {
                                 Icon(
@@ -311,14 +315,24 @@ fun NowPlayingScreen(
                             Box(Modifier.weight(if (withCover) 1.4f else 1f).fillMaxHeight()) {
                                 panelArea(Modifier.fillMaxSize())
                                 if (lyricsOpen) {
-                                    IconButton(
-                                        { lyricsFull = !lyricsFull },
-                                        Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = 0.7f },
-                                    ) {
-                                        Icon(
-                                            if (full) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                                            if (full) "Обычный вид" else "Текст на весь экран",
-                                        )
+                                    AnimatedVisibility(full, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+                                        FullLyricsExtras(model, state, track)
+                                    }
+                                    if (full && prefs.shows(Element.FULL_CLOCK)) {
+                                        SmallClock(Modifier.align(Alignment.TopStart).padding(8.dp))
+                                    }
+                                    Row(Modifier.align(Alignment.TopEnd).graphicsLayer { alpha = 0.7f }) {
+                                        if (prefs.shows(Element.SIDE_AOD)) {
+                                            IconButton({ aod = true }) { Icon(Icons.Rounded.Schedule, "Экран с часами") }
+                                        }
+                                        if (prefs.shows(Element.SIDE_FULL)) {
+                                            IconButton({ lyricsFull = !lyricsFull }) {
+                                                Icon(
+                                                    if (full) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                                    if (full) "Обычный вид" else "Текст на весь экран",
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -352,41 +366,59 @@ fun NowPlayingScreen(
 
 /**
  * Beside the lyrics when the phone lies on its side: the cover, the song, and under them a
- * small play button and the seek line. A tap on the cover goes back to the player.
+ * small play button and the seek line, each of them can be hidden in settings. A tap on the
+ * cover goes back to the player.
  */
 @Composable
 private fun LyricsCoverSide(model: PlayerViewModel, state: PlayerUiState, track: Track?, onClose: () -> Unit) {
-    val progress by model.progress.collectAsState()
+    val prefs = LocalPrefs.current
     Column(
         Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Artwork(
-            track,
-            Modifier
-                .weight(1f, fill = false)
-                .aspectRatio(1f, matchHeightConstraintsFirst = true)
-                .clickable(onClick = onClose),
-            24.dp,
-            ART_LARGE,
-        )
-        Text(
-            track?.title.orEmpty(),
-            Modifier.padding(top = 10.dp),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            track?.artist.orEmpty(),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Row(Modifier.widthIn(max = 360.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (prefs.shows(Element.SIDE_COVER)) {
+            Artwork(
+                track,
+                Modifier
+                    .weight(1f, fill = false)
+                    .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                    .clickable(onClick = onClose),
+                24.dp,
+                ART_LARGE,
+            )
+        }
+        if (prefs.shows(Element.SIDE_TITLE)) {
+            Text(
+                track?.title.orEmpty(),
+                Modifier.padding(top = 10.dp),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                track?.artist.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        PlayAndSeek(model, state, prefs.shows(Element.SIDE_PLAY), prefs.shows(Element.SIDE_SEEK))
+    }
+}
+
+/** A small play button and the seek line in one row; either may be left out. */
+@Composable
+private fun PlayAndSeek(model: PlayerViewModel, state: PlayerUiState, play: Boolean, seek: Boolean) {
+    if (!play && !seek) return
+    val progress by model.progress.collectAsState()
+    Row(
+        Modifier.widthIn(max = 360.dp).then(if (seek) Modifier.fillMaxWidth() else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (play) {
             FilledTonalIconButton(model::togglePlay, Modifier.size(40.dp)) {
                 Icon(
                     if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -394,7 +426,9 @@ private fun LyricsCoverSide(model: PlayerViewModel, state: PlayerUiState, track:
                     Modifier.size(22.dp),
                 )
             }
-            Box(Modifier.weight(1f).padding(start = 8.dp)) {
+        }
+        if (seek) {
+            Box(Modifier.weight(1f).padding(start = if (play) 8.dp else 0.dp)) {
                 WavySeekBar(
                     smoothPosition(model, state.isPlaying),
                     state.isPlaying,
@@ -404,6 +438,48 @@ private fun LyricsCoverSide(model: PlayerViewModel, state: PlayerUiState, track:
             }
         }
     }
+}
+
+/** What full-screen lyrics may keep when lying sideways: a small cover, play and the seek line. */
+@Composable
+private fun FullLyricsExtras(model: PlayerViewModel, state: PlayerUiState, track: Track?) {
+    val prefs = LocalPrefs.current
+    val cover = prefs.shows(Element.FULL_COVER)
+    val play = prefs.shows(Element.FULL_PLAY)
+    val seek = prefs.shows(Element.FULL_SEEK)
+    if (!cover && !play && !seek) return
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (cover) {
+            Artwork(track, Modifier.size(44.dp), 12.dp)
+            Column(Modifier.padding(horizontal = 10.dp).widthIn(max = 220.dp)) {
+                Text(track?.title.orEmpty(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    track?.artist.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { PlayAndSeek(model, state, play, seek) }
+    }
+}
+
+/** The time of day, small, for the corner of full-screen lyrics. */
+@Composable
+private fun SmallClock(modifier: Modifier) {
+    val now by produceState(java.time.LocalTime.now()) {
+        while (true) {
+            value = java.time.LocalTime.now()
+            delay(1_000L - System.currentTimeMillis() % 1_000L)
+        }
+    }
+    Text(
+        now.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")),
+        modifier.graphicsLayer { alpha = 0.75f },
+        style = MaterialTheme.typography.titleMedium,
+    )
 }
 
 /** Lyrics, shuffle, repeat and queue on the left; sleep and the clock screen on the right. */
@@ -417,42 +493,39 @@ private fun BottomRow(
     onAod: () -> Unit,
 ) {
     val overlay = LocalOverlay.current
+    val prefs = LocalPrefs.current
     val sleep by SleepTimer.plan.collectAsState()
     val height = if (compact) 46.dp else 52.dp
+    val left = listOfNotNull(
+        SegmentItem(Icons.Rounded.Lyrics, "Текст", panel == Panel.LYRICS) {
+            onPanel(if (panel == Panel.LYRICS) Panel.NONE else Panel.LYRICS)
+        }.takeIf { prefs.shows(Element.LYRICS) },
+        SegmentItem(Icons.Rounded.Shuffle, "Перемешать", state.shuffle, onClick = model::toggleShuffle)
+            .takeIf { prefs.shows(Element.SHUFFLE) },
+        SegmentItem(
+            if (state.repeatMode == 1) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+            "Повтор",
+            state.repeatMode != 0,
+            onClick = model::cycleRepeat,
+        ).takeIf { prefs.shows(Element.REPEAT) },
+        SegmentItem(Icons.AutoMirrored.Rounded.PlaylistPlay, "Очередь", panel == Panel.QUEUE, iconSize = 30.dp) {
+            onPanel(if (panel == Panel.QUEUE) Panel.NONE else Panel.QUEUE)
+        }.takeIf { prefs.shows(Element.QUEUE) },
+    )
+    val right = listOfNotNull(
+        SegmentItem(Icons.Rounded.Bedtime, "Таймер сна", sleep != null) {
+            overlay.show { SleepMenu(overlay::close) }
+        }.takeIf { prefs.shows(Element.SLEEP) },
+        SegmentItem(Icons.Rounded.Schedule, "Экран с часами", onClick = onAod).takeIf { prefs.shows(Element.AOD) },
+    )
+    if (left.isEmpty() && right.isEmpty()) return
     Row(
         Modifier.fillMaxWidth().padding(vertical = if (compact) 4.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SegmentedButtons(
-            listOf(
-                SegmentItem(Icons.Rounded.Lyrics, "Текст", panel == Panel.LYRICS) {
-                    onPanel(if (panel == Panel.LYRICS) Panel.NONE else Panel.LYRICS)
-                },
-                SegmentItem(Icons.Rounded.Shuffle, "Перемешать", state.shuffle, onClick = model::toggleShuffle),
-                SegmentItem(
-                    if (state.repeatMode == 1) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                    "Повтор",
-                    state.repeatMode != 0,
-                    onClick = model::cycleRepeat,
-                ),
-                SegmentItem(Icons.AutoMirrored.Rounded.PlaylistPlay, "Очередь", panel == Panel.QUEUE, iconSize = 30.dp) {
-                    onPanel(if (panel == Panel.QUEUE) Panel.NONE else Panel.QUEUE)
-                },
-            ),
-            itemWidth = 48.dp,
-            height = height,
-        )
+        if (left.isNotEmpty()) SegmentedButtons(left, itemWidth = 48.dp, height = height)
         Spacer(Modifier.weight(1f))
-        SegmentedButtons(
-            listOf(
-                SegmentItem(Icons.Rounded.Bedtime, "Таймер сна", sleep != null) {
-                    overlay.show { SleepMenu(overlay::close) }
-                },
-                SegmentItem(Icons.Rounded.Schedule, "Экран с часами", onClick = onAod),
-            ),
-            itemWidth = 48.dp,
-            height = height,
-        )
+        if (right.isNotEmpty()) SegmentedButtons(right, itemWidth = 48.dp, height = height)
     }
 }
 
@@ -475,55 +548,63 @@ private fun outputDevice(model: PlayerViewModel): String {
 /** Position updates stay inside this composable. */
 @Composable
 private fun SongLine(model: PlayerViewModel, playing: Boolean, format: String) {
+    val prefs = LocalPrefs.current
     val progress by model.progress.collectAsState()
     val duration = progress.durationMs.coerceAtLeast(1)
     var preview by remember { mutableStateOf<Float?>(null) }
     val view = LocalView.current
-    WavySeekBar(
-        smoothPosition(model, playing),
-        playing,
-        onChange = { preview = it },
-        onDone = {
-            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            model.seekTo((it * duration).toLong())
-            preview = null
-        },
-    )
+    if (prefs.shows(Element.SEEK)) {
+        WavySeekBar(
+            smoothPosition(model, playing),
+            playing,
+            onChange = { preview = it },
+            onDone = {
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                model.seekTo((it * duration).toLong())
+                preview = null
+            },
+        )
+    }
+    val showTime = prefs.shows(Element.TIME)
+    val showDevice = prefs.shows(Element.DEVICE)
+    if (!showTime && !showDevice && format.isEmpty()) return
     // The time on the left, the length on the right, where the sound goes and the format between.
     val time = formatTime(preview?.let { (it * duration).toLong() } ?: progress.positionMs)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    Text(time, style = MaterialTheme.typography.bodyMedium)
-    Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Rounded.Speaker,
-                null,
-                Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                outputDevice(model),
-                Modifier.padding(start = 6.dp),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        if (showTime) Text(time, style = MaterialTheme.typography.bodyMedium)
+        Column(Modifier.weight(1f).padding(horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (showDevice) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Rounded.Speaker,
+                        null,
+                        Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        outputDevice(model),
+                        Modifier.padding(start = 6.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (format.isNotEmpty()) {
+                Text(
+                    format,
+                    Modifier
+                        .padding(top = if (showDevice) 6.dp else 0.dp)
+                        .glassPane(16, shadow = false)
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        if (format.isNotEmpty()) {
-            Text(
-                format,
-                Modifier
-                    .padding(top = 6.dp)
-                    .glassPane(16, shadow = false)
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-    Text(formatTime(progress.durationMs), style = MaterialTheme.typography.bodyMedium)
+        if (showTime) Text(formatTime(progress.durationMs), style = MaterialTheme.typography.bodyMedium)
     }
 }
 

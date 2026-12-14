@@ -1,5 +1,12 @@
 package dev.stz.player.ui
 
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.lazy.LazyListScope
+import dev.stz.player.Prefs
+import dev.stz.player.Settings
+import dev.stz.player.showing
+import dev.stz.player.shows
+import dev.stz.player.Element
 import androidx.compose.material.icons.rounded.Download
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberCoroutineScope
@@ -216,7 +223,50 @@ fun PlayerSettingsScreen(model: PlayerViewModel, padding: PaddingValues, onBack:
             { SwitchRow("Ползунок громкости", null, prefs.showVolume) { settings.update { copy(showVolume = it) } } },
             { SwitchRow("Формат файла и путь звука", null, prefs.showFormat) { settings.update { copy(showFormat = it) } } },
         )
+        item { GroupTitle("Что показывать") }
+        elements(
+            settings,
+            prefs,
+            Element.FAVORITE to "Кнопка «Избранное»",
+            Element.SEEK to "Линия перемотки",
+            Element.TIME to "Время и длительность",
+            Element.DEVICE to "Куда идёт звук",
+            Element.MENU to "Кнопка меню",
+        )
+        item { GroupTitle("Нижние кнопки") }
+        elements(
+            settings,
+            prefs,
+            Element.LYRICS to "Текст песни",
+            Element.SHUFFLE to "Перемешать",
+            Element.REPEAT to "Повтор",
+            Element.QUEUE to "Очередь",
+            Element.SLEEP to "Таймер сна",
+            Element.AOD to "Экран с часами",
+        )
+        item { GroupTitle("Экран с часами") }
+        elements(
+            settings,
+            prefs,
+            Element.AOD_DATE to "Дата",
+            Element.AOD_COVER to "Обложка",
+            Element.AOD_TITLE to "Название и исполнитель",
+            Element.AOD_PROGRESS to "Полоска хода песни",
+            Element.AOD_BUTTONS to "Кнопки управления",
+        )
     }
+}
+
+/** One switch per screen part: on shows it, off hides it. */
+private fun LazyListScope.elements(settings: Settings, prefs: Prefs, vararg parts: Pair<String, String>) {
+    group(
+        *parts.map { (key, label) ->
+            val row: @Composable ColumnScope.() -> Unit = {
+                SwitchRow(label, null, prefs.shows(key)) { on -> settings.update { showing(key, on) } }
+            }
+            row
+        }.toTypedArray(),
+    )
 }
 
 @Composable
@@ -224,6 +274,26 @@ fun TextSettingsScreen(model: PlayerViewModel, padding: PaddingValues, onBack: (
     val settings = model.app.settings
     val prefs by settings.flow.collectAsState()
     GlassScreen("Текст и субтитры", padding, onBack) {
+        item { GroupTitle("Текст, когда телефон лежит боком") }
+        elements(
+            settings,
+            prefs,
+            Element.SIDE_COVER to "Обложка",
+            Element.SIDE_TITLE to "Название и исполнитель",
+            Element.SIDE_PLAY to "Кнопка паузы",
+            Element.SIDE_SEEK to "Линия перемотки",
+            Element.SIDE_FULL to "Кнопка «на весь экран»",
+            Element.SIDE_AOD to "Кнопка экрана с часами",
+        )
+        item { GroupTitle("Текст на весь экран, боком") }
+        elements(
+            settings,
+            prefs,
+            Element.FULL_COVER to "Маленькая обложка и название",
+            Element.FULL_PLAY to "Кнопка паузы",
+            Element.FULL_SEEK to "Линия перемотки",
+            Element.FULL_CLOCK to "Часы",
+        )
         item { GroupTitle("Интерфейс") }
         group(
             { Choice("Размер шрифта", Size.entries, prefs.textSize, { it.label }) { settings.update { copy(textSize = it) } } },

@@ -352,6 +352,9 @@ private fun Tile(value: String, label: String, modifier: Modifier) {
     }
 }
 
+/** Seconds for the ring's wave to move on by one wave; the seek bar takes one. */
+private const val RING_WAVE_SECONDS = 5f
+
 /** A ring cut into shares, with the part that is lossless written inside. */
 @Composable
 private fun Ring(parts: List<Share>) {
@@ -362,14 +365,14 @@ private fun Ring(parts: List<Share>) {
     val simple = LocalPrefs.current.simple
     Row(Modifier.segment(0, 1).padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(128.dp), contentAlignment = Alignment.Center) {
-            // The same wave as the seek bar: as long, as high, and moving as fast.
+            // The same wave as the seek bar, as long and as high, but drifting slowly round.
             var phase by remember { mutableFloatStateOf(0f) }
             LaunchedEffect(simple) {
                 if (simple) return@LaunchedEffect
                 var last = withFrameNanos { it }
                 while (true) {
                     withFrameNanos { now ->
-                        phase = (phase + (now - last) / 1e9f * (2 * PI).toFloat()) % (2 * PI).toFloat()
+                        phase = (phase + (now - last) / 1e9f * (2 * PI).toFloat() / RING_WAVE_SECONDS) % (2 * PI).toFloat()
                         last = now
                     }
                 }

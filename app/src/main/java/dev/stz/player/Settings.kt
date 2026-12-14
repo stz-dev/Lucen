@@ -41,6 +41,41 @@ const val DEFAULT_MAX_VOLUME_PERCENT = 40
 
 enum class SortOrder(val label: String) { LATEST("Новые"), TITLE("Название"), ARTIST("Исполнитель"), DURATION("Длина") }
 
+/**
+ * Parts of the screens that the listener can show or hide, by key. The full-screen lyrics
+ * start bare, so their extras are hidden until switched on.
+ */
+object Element {
+    const val FAVORITE = "player.favorite"
+    const val SEEK = "player.seek"
+    const val DEVICE = "player.device"
+    const val TIME = "player.time"
+    const val MENU = "player.menu"
+    const val LYRICS = "button.lyrics"
+    const val SHUFFLE = "button.shuffle"
+    const val REPEAT = "button.repeat"
+    const val QUEUE = "button.queue"
+    const val SLEEP = "button.sleep"
+    const val AOD = "button.aod"
+    const val SIDE_COVER = "side.cover"
+    const val SIDE_TITLE = "side.title"
+    const val SIDE_PLAY = "side.play"
+    const val SIDE_SEEK = "side.seek"
+    const val SIDE_FULL = "side.fullscreen"
+    const val SIDE_AOD = "side.aod"
+    const val FULL_COVER = "full.cover"
+    const val FULL_PLAY = "full.play"
+    const val FULL_SEEK = "full.seek"
+    const val FULL_CLOCK = "full.clock"
+    const val AOD_DATE = "aod.date"
+    const val AOD_COVER = "aod.cover"
+    const val AOD_TITLE = "aod.title"
+    const val AOD_PROGRESS = "aod.progress"
+    const val AOD_BUTTONS = "aod.buttons"
+
+    val hiddenAtFirst = setOf(FULL_COVER, FULL_PLAY, FULL_SEEK, FULL_CLOCK)
+}
+
 data class Prefs(
     /** Play on a USB DAC through Lucen's own driver, past Android's mixer. */
     val usbDirect: Boolean = true,
@@ -48,6 +83,8 @@ data class Prefs(
     val accent: Accent = Accent.ARTWORK,
     val blur: Int = 28,
     val hiddenFolders: Set<String> = emptySet(),
+    /** Keys of [Element] that are hidden. */
+    val hidden: Set<String> = Element.hiddenAtFirst,
     val minDurationSec: Int = 0,
     val pauseOnUnplug: Boolean = true,
     val resumeOnConnect: Boolean = false,
@@ -81,6 +118,12 @@ data class Prefs(
 )
 
 /** App settings. */
+/** Whether the screen part [key] (one of [Element]) is shown. */
+fun Prefs.shows(key: String) = key !in hidden
+
+/** The same settings with [key] shown or hidden. */
+fun Prefs.showing(key: String, on: Boolean) = copy(hidden = if (on) hidden - key else hidden + key)
+
 class Settings(context: Context) {
     private val store = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
@@ -112,6 +155,7 @@ class Settings(context: Context) {
             accent = accent,
             blur = store.getInt("blur", d.blur),
             hiddenFolders = store.getStringSet("hiddenFolders", emptySet())!!.toSet(),
+            hidden = store.getStringSet("hiddenElements", null)?.toSet() ?: d.hidden,
             minDurationSec = store.getInt("minDurationSec", d.minDurationSec),
             pauseOnUnplug = store.getBoolean("pauseOnUnplug", d.pauseOnUnplug),
             resumeOnConnect = store.getBoolean("resumeOnConnect", d.resumeOnConnect),
@@ -152,6 +196,7 @@ class Settings(context: Context) {
             .putInt("accent2", new.accent.ordinal)
             .putInt("blur", new.blur)
             .putStringSet("hiddenFolders", new.hiddenFolders)
+            .putStringSet("hiddenElements", new.hidden)
             .putInt("minDurationSec", new.minDurationSec)
             .putBoolean("pauseOnUnplug", new.pauseOnUnplug)
             .putBoolean("resumeOnConnect", new.resumeOnConnect)

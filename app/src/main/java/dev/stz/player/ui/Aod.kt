@@ -1,5 +1,7 @@
 package dev.stz.player.ui
 
+import dev.stz.player.shows
+import dev.stz.player.Element
 import dev.stz.player.library.activeLine
 import dev.stz.player.library.Lyrics
 import dev.stz.player.library.Track
@@ -157,6 +159,7 @@ fun AodScreen(model: PlayerViewModel, state: PlayerUiState, lyrics: Boolean = fa
     // Dimmed, the words stay a light grey: readable at low brightness, not glaring.
     val text = lerp(colors.onSurface, Color(0xFFE2E2E2), dark)
     val hold by rememberUpdatedState(dim)
+    val prefs = LocalPrefs.current
 
     Box(
         Modifier
@@ -190,7 +193,7 @@ fun AodScreen(model: PlayerViewModel, state: PlayerUiState, lyrics: Boolean = fa
                 Spacer(Modifier.height(24.dp))
                 AodLyrics(model, track, progress.value.positionMs, text, Modifier.weight(1f, fill = false))
                 Spacer(Modifier.height(24.dp))
-                Text(
+                if (prefs.shows(Element.AOD_TITLE)) Text(
                     listOfNotNull(track?.title, track?.artist).joinToString(" · "),
                     Modifier.padding(horizontal = 32.dp),
                     color = text.copy(alpha = 0.8f),
@@ -200,9 +203,14 @@ fun AodScreen(model: PlayerViewModel, state: PlayerUiState, lyrics: Boolean = fa
                 )
             } else {
                 Text(now.format(clockFormat), color = text, fontSize = 96.sp, fontWeight = FontWeight.Light)
-                Text(now.format(dateFormat), color = text, style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(40.dp))
-                Artwork(track, Modifier.size(168.dp).graphicsLayer { alpha = 1f - 0.25f * dark }, 28.dp, ART_LARGE)
+                if (prefs.shows(Element.AOD_DATE)) {
+                    Text(now.format(dateFormat), color = text, style = MaterialTheme.typography.titleMedium)
+                }
+                if (prefs.shows(Element.AOD_COVER)) {
+                    Spacer(Modifier.height(40.dp))
+                    Artwork(track, Modifier.size(168.dp).graphicsLayer { alpha = 1f - 0.25f * dark }, 28.dp, ART_LARGE)
+                }
+                if (prefs.shows(Element.AOD_TITLE)) {
                 Spacer(Modifier.height(20.dp))
                 Text(
                     track?.title.orEmpty(),
@@ -220,7 +228,9 @@ fun AodScreen(model: PlayerViewModel, state: PlayerUiState, lyrics: Boolean = fa
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                 )
+                }
             }
+            if (prefs.shows(Element.AOD_PROGRESS)) {
             Spacer(Modifier.height(16.dp))
             LinearProgressIndicator(
                 progress = { progress.value.positionMs.toFloat() / progress.value.durationMs.coerceAtLeast(1) },
@@ -228,7 +238,8 @@ fun AodScreen(model: PlayerViewModel, state: PlayerUiState, lyrics: Boolean = fa
                 color = lerp(colors.primary, Color(0xFFB8B8B8), dark),
                 trackColor = text.copy(alpha = 0.25f),
             )
-            AnimatedVisibility(!dim, enter = fadeIn(), exit = fadeOut()) {
+            }
+            AnimatedVisibility(!dim && prefs.shows(Element.AOD_BUTTONS), enter = fadeIn(), exit = fadeOut()) {
                 Row(
                     Modifier.padding(top = 28.dp),
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
